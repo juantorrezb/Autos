@@ -2,7 +2,13 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Button from "../componets/Button";
 import Tarjeta from "../componets/Tarjeta";
-import type { Auto } from "../data/Auto";
+import { api, ErrorApi } from "../services/api";
+import { obtenerSesion } from "../services/sesion";
+import {
+  leerCarrito,
+  guardarCarrito,
+  type ItemCarrito,
+} from "../services/carrito";
 import {
   validarFormulario,
   requerido,
@@ -10,10 +16,6 @@ import {
   esRut,
   type Validador,
 } from "../utils/validaciones";
-
-interface ItemCarrito extends Auto {
-  cantidad: number;
-}
 
 // La tarjeta puede venir con espacios o guiones: se limpian antes de contar
 const tarjeta16: Validador = (v) =>
@@ -27,19 +29,12 @@ const reglasPago = {
   tarjeta: [requerido("La tarjeta"), tarjeta16],
 };
 
-function leerCarrito(): ItemCarrito[] {
-  try {
-    return JSON.parse(localStorage.getItem("carritoCompras") || "[]");
-  } catch {
-    return [];
-  }
-}
-
 function Proceso() {
   const navigate = useNavigate();
   const [carrito, setCarrito] = useState<ItemCarrito[]>(leerCarrito);
   const [form, setForm] = useState({ nombre: "", rut: "", tarjeta: "" });
   const [errores, setErrores] = useState<Record<string, string>>({});
+  const [enviando, setEnviando] = useState(false);
 
   const total = carrito.reduce(
     (suma, item) => suma + item.precio * item.cantidad,
@@ -57,11 +52,12 @@ function Proceso() {
   // Actualiza la pantalla y localStorage a la vez
   const actualizarCarrito = (lista: ItemCarrito[]) => {
     setCarrito(lista);
-    localStorage.setItem("carritoCompras", JSON.stringify(lista));
+    guardarCarrito(lista);
   };
 
-  const handlePagar = (e: React.FormEvent) => {
+  const handlePagar = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (enviando) return;
 
     if (carrito.length === 0) {
       alert("No hay vehículos en la reserva.");
@@ -72,11 +68,42 @@ function Proceso() {
     setErrores(resultado.errores);
     if (!resultado.esValido) return;
 
-    alert(
-      `¡Reserva confirmada con éxito para ${form.nombre} (RUT: ${form.rut})!\nHemos enviado el comprobante a tu correo.`,
-    );
-    actualizarCarrito([]);
-    navigate("/");
+    // El backend exige una sesión iniciada para crear la boleta
+    if (!obtenerSesion()) {
+      alert("Debes iniciar sesión para confirmar la reserva.");
+      navigate("/login");
+      return;
+    }
+
+    setEnviando(true);
+    try {
+      // POST /api/Boletas: el backend recalcula el total con los precios de la base de datos
+      const tarjeta = form.tarjeta.replace(/[\s-]/g, "");
+      const boleta = await api.post<{ id: number; total: number }>("/Boletas", {
+        nombreCliente: form.nombre.trim(),
+        rutCliente: form.rut.replace(/\./g, "").trim().toUpperCase(),
+        ultimosDigitosTarjeta: tarjeta.slice(-4), // nunca se envía la tarjeta completa
+        autos: carrito.flatMap((item) =>
+          Array.from({ length: item.cantidad }, () => ({ id: Number(item.id) })),
+        ),
+      });
+
+      alert(
+        `¡Reserva confirmada con éxito para ${form.nombre} (RUT: ${form.rut})!\n` +
+          `Boleta N° ${boleta.id} por $${Number(boleta.total).toLocaleString("es-CL")}.`,
+      );
+      actualizarCarrito([]);
+      navigate("/");
+    } catch (error) {
+      if (error instanceof ErrorApi && (error.estado === 401 || error.estado === 403)) {
+        alert("Tu sesión expiró. Inicia sesión nuevamente para confirmar la reserva.");
+        navigate("/login");
+      } else {
+        alert((error as Error).message);
+      }
+    } finally {
+      setEnviando(false);
+    }
   };
 
   return (
@@ -226,7 +253,7 @@ function Proceso() {
                 tipo="submit"
                 clase="btn btn-warning w-100 py-2 fw-bold text-dark shadow"
               >
-                Confirmar y Pagar
+                {enviando ? "Procesando..." : "Confirmar y Pagar"}
               </Button>
             </form>
           </div>

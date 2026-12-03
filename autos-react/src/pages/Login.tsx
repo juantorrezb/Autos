@@ -1,15 +1,24 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Button from "../componets/Button";
-import { validarFormulario, reglasLogin } from "../utils/validaciones";
+import {
+  validarFormulario,
+  reglasLogin,
+  reglasRegistro,
+} from "../utils/validaciones";
+import { api, ErrorApi } from "../services/api";
+import { guardarSesion, esAdmin, type Sesion } from "../services/sesion";
+
+const DATOS_VACIOS = { nombre: "", rut: "", correo: "", password: "" };
 
 function Login() {
-  const [datos, setDatos] = useState({ correo: "", password: "" });
+  const [datos, setDatos] = useState(DATOS_VACIOS);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [esRegistro, setEsRegistro] = useState(false); // Alterna entre Login y Registro
+  const [enviando, setEnviando] = useState(false);
   const navigate = useNavigate();
 
-  // Un solo handler para los dos inputs (usa el atributo "name")
+  // Un solo handler para todos los inputs (usa el atributo "name")
   const cambiar = (e: React.ChangeEvent<HTMLInputElement>) => {
     setDatos({ ...datos, [e.target.name]: e.target.value });
     setErrores({ ...errores, [e.target.name]: "" });
@@ -18,47 +27,57 @@ function Login() {
   const claseInput = (campo: string) =>
     `form-control bg-black text-white border-secondary ${errores[campo] ? "is-invalid" : ""}`;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (enviando) return;
 
-    const resultado = validarFormulario(datos, reglasLogin);
-    setErrores(resultado.errores);
+    const resultado = esRegistro
+      ? validarFormulario(datos, reglasRegistro)
+      : validarFormulario(
+          { correo: datos.correo, password: datos.password },
+          reglasLogin,
+        );
+    setErrores(resultado.errores as Record<string, string>);
     if (!resultado.esValido) return;
 
-    const usuarios = JSON.parse(
-      localStorage.getItem("usuariosRegistrados") || "[]",
-    );
-    // MODO 1: REGISTRARSE
-    if (esRegistro) {
-      if (usuarios.some((u: any) => u.correo === datos.correo)) {
-        setErrores({ correo: "Este correo ya se encuentra registrado." });
-        return;
-      }
+    setEnviando(true);
+    try {
+      // Registro: POST /api/auth/register  |  Inicio de sesión: POST /api/auth/login
+      const sesion = esRegistro
+        ? await api.post<Sesion>("/auth/register", {
+            nombre: datos.nombre.trim(),
+            rut: datos.rut.replace(/\./g, "").trim().toUpperCase(),
+            correo: datos.correo.trim(),
+            password: datos.password,
+          })
+        : await api.post<Sesion>("/auth/login", {
+            correo: datos.correo.trim(),
+            password: datos.password,
+          });
 
-      usuarios.push(datos);
-      localStorage.setItem("usuariosRegistrados", JSON.stringify(usuarios));
-      alert("¡Cuenta registrada con éxito! Ahora puedes ingresar.");
-      setEsRegistro(false);
-      return;
-    }
-
-    // MODO 2: INICIAR SESIÓN
-    const esAdmin =
-      datos.correo === "admin@autos.cl" && datos.password === "admin123";
-    const esCliente = usuarios.some(
-      (u: any) => u.correo === datos.correo && u.password === datos.password,
-    );
-
-    if (esAdmin || esCliente) {
-      localStorage.setItem("rolUsuario", esAdmin ? "admin" : "cliente");
+      guardarSesion(sesion);
+      const admin = esAdmin(sesion);
       alert(
-        esAdmin
-          ? "¡Acceso concedido! Entrando al Panel de Administración."
-          : "Sesión iniciada con éxito.",
+        esRegistro
+          ? `¡Bienvenido, ${sesion.nombre}! Tu cuenta fue creada.`
+          : admin
+            ? "¡Acceso concedido! Entrando al Panel de Administración."
+            : "Sesión iniciada con éxito.",
       );
-      navigate(esAdmin ? "/admin" : "/");
-    } else {
-      alert("Credenciales incorrectas o usuario no registrado.");
+      navigate(admin ? "/admin" : "/");
+    } catch (error) {
+      const e = error as ErrorApi;
+      if (!esRegistro && (e.estado === 401 || e.estado === 403)) {
+        // El backend responde 403 cuando el correo o la contraseña no coinciden
+        alert("Correo o contraseña incorrectos.");
+      } else if (esRegistro && e.estado >= 500) {
+        // El backend responde 500 cuando el correo o el RUT ya existen
+        alert("No se pudo crear la cuenta. Es posible que el correo o el RUT ya estén registrados.");
+      } else {
+        alert(e.message);
+      }
+    } finally {
+      setEnviando(false);
     }
   };
 
@@ -77,6 +96,42 @@ function Login() {
             </p>
 
             <form onSubmit={handleSubmit} noValidate>
+              {esRegistro && (
+                <>
+                  <div className="mb-3 text-start">
+                    <label className="form-label text-light small">
+                      Nombre Completo
+                    </label>
+                    <input
+                      name="nombre"
+                      type="text"
+                      placeholder="Juan Pérez"
+                      className={claseInput("nombre")}
+                      value={datos.nombre}
+                      onChange={cambiar}
+                    />
+                    {errores.nombre && (
+                      <div className="invalid-feedback">{errores.nombre}</div>
+                    )}
+                  </div>
+
+                  <div className="mb-3 text-start">
+                    <label className="form-label text-light small">RUT</label>
+                    <input
+                      name="rut"
+                      type="text"
+                      placeholder="12345678-5"
+                      className={claseInput("rut")}
+                      value={datos.rut}
+                      onChange={cambiar}
+                    />
+                    {errores.rut && (
+                      <div className="invalid-feedback">{errores.rut}</div>
+                    )}
+                  </div>
+                </>
+              )}
+
               <div className="mb-3 text-start">
                 <label className="form-label text-light small">
                   Correo Electrónico
@@ -84,7 +139,7 @@ function Login() {
                 <input
                   name="correo"
                   type="email"
-                  placeholder="admin@autos.cl"
+                  placeholder="admin@tuproyecto.cl"
                   className={claseInput("correo")}
                   value={datos.correo}
                   onChange={cambiar}
@@ -115,7 +170,11 @@ function Login() {
                 tipo="submit"
                 clase="btn btn-warning w-100 py-2 fw-bold text-dark mb-3"
               >
-                {esRegistro ? "Registrarse" : "Ingresar"}
+                {enviando
+                  ? "Enviando..."
+                  : esRegistro
+                    ? "Registrarse"
+                    : "Ingresar"}
               </Button>
 
               {/* Botón simple para cambiar entre Login y Registro sin alterar el diseño */}
@@ -137,7 +196,7 @@ function Login() {
                   Cuenta Admin de prueba:
                 </span>
                 <br />
-                admin@autos.cl / admin123
+                admin@tuproyecto.cl / admin123
               </div>
 
               <Link

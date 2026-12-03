@@ -1,9 +1,18 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Tarjeta from "../componets/Tarjeta";
 import Button from "../componets/Button";
-import { vehiculos, type Auto } from "../data/Auto";
+import EstadoCarga from "../componets/EstadoCarga";
+import {
+  listarAutos,
+  crearAuto,
+  eliminarAuto,
+  CATALOGO_INICIAL,
+  type Auto,
+} from "../data/Auto";
 import { validarFormulario, reglasAuto } from "../utils/validaciones";
+import { api, ErrorApi } from "../services/api";
+import { cerrarSesion, esAdmin } from "../services/sesion";
 
 const FOTOS = [
   { nombre: "Mercedes-Benz", ruta: "/assets/mercedes.jpeg" },
@@ -14,25 +23,46 @@ const FOTOS = [
   { nombre: "Bugatti", ruta: "/assets/bugatti.jpg" },
 ];
 
-const RESERVAS = [
-  {
-    id: "001",
-    cliente: "Carlos Pérez",
-    vehiculo: "Mercedes-Benz Clase S",
-    estado: "Confirmado",
-    badge: "bg-success",
-  },
-  {
-    id: "002",
-    cliente: "María Gómez",
-    vehiculo: "Lamborghini Huracán",
-    estado: "Pendiente",
-    badge: "bg-warning text-dark",
-  },
-];
+// Datos que devuelve el backend para Boletas y Usuarios
+interface Boleta {
+  id: number;
+  nombreCliente: string;
+  rutCliente: string;
+  total: number;
+  estado: string;
+  fechaEmision: string;
+  autos: { id: number; nombre: string }[];
+}
+
+interface Usuario {
+  id: number;
+  roles: { nombre: string }[];
+}
+
+const colorEstado = (estado: string) =>
+  estado.toLowerCase() === "confirmado"
+    ? "bg-success"
+    : estado.toLowerCase() === "pendiente"
+      ? "bg-warning text-dark"
+      : "bg-secondary";
+
+// Pide al backend todo lo que muestra el panel
+async function cargarDatosAdmin() {
+  const [autos, boletas, usuarios] = await Promise.all([
+    listarAutos(),
+    api.get<Boleta[]>("/Boletas"),
+    api.get<Usuario[]>("/usuarios"),
+  ]);
+  return {
+    autos,
+    boletas: [...boletas].sort((a, b) => b.id - a.id),
+    totalClientes: usuarios.filter((u) =>
+      u.roles?.some((r) => r.nombre === "ROLE_CLIENTE"),
+    ).length,
+  };
+}
 
 const FORM_VACIO = {
-  idCar: "",
   marca: "",
   modelo: "",
   precio: "",
@@ -43,21 +73,66 @@ const FORM_VACIO = {
 function Admin() {
   const navigate = useNavigate();
 
-  const [autos, setAutos] = useState<Auto[]>(() => {
-    const guardados = localStorage.getItem("catalogoAutos");
-    return guardados ? JSON.parse(guardados) : vehiculos;
-  });
+  const [autos, setAutos] = useState<Auto[]>([]);
+  const [boletas, setBoletas] = useState<Boleta[]>([]);
+  const [totalClientes, setTotalClientes] = useState(0);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [mostrarForm, setMostrarForm] = useState(false);
   const [form, setForm] = useState(FORM_VACIO);
   const [errores, setErrores] = useState<Record<string, string>>({});
+  const [guardando, setGuardando] = useState(false);
 
-  // Solo el administrador puede entrar
+  // Si la sesión no es válida, se vuelve al login
+  const manejarError = useCallback(
+    (e: unknown) => {
+      if (e instanceof ErrorApi && (e.estado === 401 || e.estado === 403)) {
+        alert("Tu sesión expiró o no tienes permisos. Inicia sesión como Administrador.");
+        navigate("/login");
+        return;
+      }
+      alert((e as Error).message);
+    },
+    [navigate],
+  );
+
+  const [intento, setIntento] = useState(0); // al cambiar, se recargan los datos
+
+  // Solo el administrador puede entrar. Si lo es, se cargan autos, boletas y usuarios
   useEffect(() => {
-    if (localStorage.getItem("rolUsuario") !== "admin") {
+    if (!esAdmin()) {
       alert("Acceso denegado. Debes identificarte como Administrador.");
       navigate("/login");
+      return;
     }
-  }, [navigate]);
+    let activo = true;
+    cargarDatosAdmin()
+      .then((datos) => {
+        if (!activo) return;
+        setAutos(datos.autos);
+        setBoletas(datos.boletas);
+        setTotalClientes(datos.totalClientes);
+        setError(null);
+      })
+      .catch((e) => {
+        if (!activo) return;
+        if (e instanceof ErrorApi && (e.estado === 401 || e.estado === 403)) {
+          manejarError(e);
+        } else {
+          setError((e as Error).message);
+        }
+      })
+      .finally(() => activo && setCargando(false));
+    return () => {
+      activo = false;
+    };
+  }, [navigate, manejarError, intento]);
+
+  const reintentar = () => {
+    setCargando(true);
+    setError(null);
+    setIntento((n) => n + 1);
+  };
 
   // Un solo handler para todos los campos (usa el atributo "name")
   const cambiar = (
@@ -70,47 +145,77 @@ function Admin() {
   const claseInput = (campo: string) =>
     `form-control bg-black text-white border-secondary ${errores[campo] ? "is-invalid" : ""}`;
 
-  // Actualiza la pantalla y localStorage a la vez
-  const actualizarAutos = (lista: Auto[]) => {
-    setAutos(lista);
-    localStorage.setItem("catalogoAutos", JSON.stringify(lista));
-  };
-
-  const handleGuardarAuto = (e: React.FormEvent) => {
+  const handleGuardarAuto = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (guardando) return;
 
-    const resultado = validarFormulario(
-      form,
-      reglasAuto(autos.map((a) => a.id.toLowerCase())),
-    );
-    setErrores(resultado.errores);
+    const resultado = validarFormulario(form, reglasAuto);
+    setErrores(resultado.errores as Record<string, string>);
     if (!resultado.esValido) return;
 
-    actualizarAutos([
-      ...autos,
-      {
-        id: form.idCar.toLowerCase().trim(),
-        nombre: `${form.marca.trim()} ${form.modelo.trim()}`,
+    const nombre = `${form.marca.trim()} ${form.modelo.trim()}`;
+    setGuardando(true);
+    try {
+      // POST /api/Autos (requiere token de ADMIN)
+      const nuevo = await crearAuto({
+        nombre,
         precio: Number(form.precio),
-        desc:
+        descripcion:
           form.desc.trim() || "Vehículo de alta gama disponible para arriendo.",
-        img: form.img,
-      },
-    ]);
-    alert("¡Vehículo agregado al catálogo con éxito!");
-
-    setForm(FORM_VACIO);
-    setMostrarForm(false);
+        urlImagen: form.img,
+        altImagen: nombre,
+      });
+      setAutos([...autos, nuevo]);
+      alert("¡Vehículo agregado al catálogo con éxito!");
+      setForm(FORM_VACIO);
+      setMostrarForm(false);
+    } catch (e) {
+      manejarError(e);
+    } finally {
+      setGuardando(false);
+    }
   };
 
-  const handleEliminar = (auto: Auto) => {
-    if (window.confirm(`¿Deseas eliminar el vehículo "${auto.nombre}"?`)) {
-      actualizarAutos(autos.filter((a) => a.id !== auto.id));
+  const handleEliminar = async (auto: Auto) => {
+    if (!window.confirm(`¿Deseas eliminar el vehículo "${auto.nombre}"?`)) return;
+    try {
+      // DELETE /api/Autos/{id} (requiere token de ADMIN)
+      await eliminarAuto(auto.id);
+      setAutos(autos.filter((a) => a.id !== auto.id));
+    } catch (e) {
+      if (e instanceof ErrorApi && (e.estado === 405 || e.estado === 500)) {
+        // En el backend, @DeleteMapping de AutoController no tiene "/{id}",
+        // por eso DELETE /api/Autos/{id} no existe (405) y el auto no se puede borrar.
+        alert(
+          "El backend no permitió eliminar el vehículo.\n" +
+            'Para habilitarlo, en AutoController.java cambia @DeleteMapping por @DeleteMapping("/{id}").',
+        );
+        return;
+      }
+      manejarError(e);
+    }
+  };
+
+  // Carga los 6 autos de ejemplo en la base de datos (POST /api/Autos por cada uno)
+  const handleCargarCatalogo = async () => {
+    if (guardando) return;
+    setGuardando(true);
+    try {
+      const creados: Auto[] = [];
+      for (const auto of CATALOGO_INICIAL) {
+        creados.push(await crearAuto(auto));
+      }
+      setAutos([...autos, ...creados]);
+      alert(`¡Se agregaron ${creados.length} vehículos al catálogo!`);
+    } catch (e) {
+      manejarError(e);
+    } finally {
+      setGuardando(false);
     }
   };
 
   const handleCerrarSesion = () => {
-    localStorage.removeItem("rolUsuario");
+    cerrarSesion();
     navigate("/");
   };
 
@@ -143,13 +248,16 @@ function Admin() {
         </div>
       </div>
 
+      <EstadoCarga cargando={cargando} error={error} alReintentar={reintentar} />
+
       {/* MÉTRICAS */}
       <div className="row g-3 mb-4">
         {[
           { titulo: "Autos en Inventario", valor: autos.length, icono: "🚗" },
-          { titulo: "Clientes Registrados", valor: 42, icono: "👥" },
+          { titulo: "Clientes Registrados", valor: totalClientes, icono: "👥" },
+          { titulo: "Boletas Emitidas", valor: boletas.length, icono: "🧾" },
         ].map((m) => (
-          <div className="col-md-6" key={m.titulo}>
+          <div className="col-md-4" key={m.titulo}>
             <div className="card bg-dark border-secondary p-3 shadow-sm">
               <div className="d-flex justify-content-between align-items-center">
                 <div>
@@ -171,23 +279,6 @@ function Admin() {
           </h4>
           <form onSubmit={handleGuardarAuto} noValidate>
             <div className="row g-3">
-              <div className="col-md-6">
-                <label className="form-label text-light small">
-                  ID del Vehículo
-                </label>
-                <input
-                  name="idCar"
-                  type="text"
-                  placeholder="ej: audia4"
-                  className={claseInput("idCar")}
-                  value={form.idCar}
-                  onChange={cambiar}
-                />
-                {errores.idCar && (
-                  <div className="invalid-feedback">{errores.idCar}</div>
-                )}
-              </div>
-
               <div className="col-md-6">
                 <label className="form-label text-light small">Marca</label>
                 <input
@@ -279,7 +370,7 @@ function Admin() {
                 Cancelar
               </Button>
               <Button tipo="submit" clase="btn btn-warning fw-bold text-dark">
-                Confirmar Nuevo Vehículo
+                {guardando ? "Guardando..." : "Confirmar Nuevo Vehículo"}
               </Button>
             </div>
           </form>
@@ -288,6 +379,22 @@ function Admin() {
 
       {/* CATÁLOGO */}
       <h4 className="text-warning fw-bold mb-3">Catálogo de Flota</h4>
+      {!cargando && !error && autos.length === 0 && (
+        <div className="card bg-dark border-secondary p-4 rounded-4 text-center mb-5">
+          <p className="text-secondary mb-3">
+            La base de datos aún no tiene vehículos. Puedes agregarlos uno a uno
+            con "+ Agregar Vehículo" o cargar el catálogo de ejemplo.
+          </p>
+          <div>
+            <Button
+              clase="btn btn-outline-warning fw-semibold"
+              alHacerClic={handleCargarCatalogo}
+            >
+              {guardando ? "Cargando..." : "Cargar catálogo inicial (6 autos)"}
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="row g-4 mb-5">
         {autos.map((auto) => (
           <div className="col-md-4 d-flex justify-content-center" key={auto.id}>
@@ -335,17 +442,29 @@ function Admin() {
                 <th>#</th>
                 <th>Cliente</th>
                 <th>Vehículo</th>
+                <th>Total</th>
                 <th>Estado</th>
               </tr>
             </thead>
             <tbody>
-              {RESERVAS.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.id}</td>
-                  <td>{r.cliente}</td>
-                  <td>{r.vehiculo}</td>
+              {boletas.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="text-center text-secondary">
+                    Aún no hay reservas registradas.
+                  </td>
+                </tr>
+              )}
+              {boletas.slice(0, 10).map((b) => (
+                <tr key={b.id}>
+                  <td>{String(b.id).padStart(3, "0")}</td>
                   <td>
-                    <span className={`badge ${r.badge}`}>{r.estado}</span>
+                    {b.nombreCliente}
+                    <small className="d-block text-secondary">{b.rutCliente}</small>
+                  </td>
+                  <td>{b.autos?.map((a) => a.nombre).join(", ")}</td>
+                  <td>${Number(b.total).toLocaleString("es-CL")}</td>
+                  <td>
+                    <span className={`badge ${colorEstado(b.estado)}`}>{b.estado}</span>
                   </td>
                 </tr>
               ))}

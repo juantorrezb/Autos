@@ -1,15 +1,51 @@
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import Button from "../componets/Button";
 import Contenedor from "../componets/Contenedor";
-import { vehiculos, type Auto } from "../data/Auto";
+import EstadoCarga from "../componets/EstadoCarga";
+import { obtenerAuto, type Auto } from "../data/Auto";
+import { ErrorApi } from "../services/api";
+import { agregarAlCarrito } from "../services/carrito";
+import { useSesion } from "../services/sesion";
+import RequiereSesion from "../componets/RequiereSesion";
 
 function Detalle() {
   const { id } = useParams();
+  // Resultado de la última búsqueda, junto al id que se pidió
+  const [resultado, setResultado] = useState<{
+    id?: string;
+    auto: Auto | null;
+    error: string | null;
+  }>({ auto: null, error: null });
 
-  // Busca en el catálogo guardado o en el base
-  const guardados = localStorage.getItem("catalogoAutos");
-  const lista: Auto[] = guardados ? JSON.parse(guardados) : vehiculos;
-  const auto = lista.find((a) => a.id === id);
+  const haySesion = useSesion() !== null;
+
+  // Busca el auto en el backend (GET /api/Autos/{id})
+  useEffect(() => {
+    if (!id || !haySesion) return;
+    let activo = true;
+    obtenerAuto(id)
+      .then((auto) => activo && setResultado({ id, auto, error: null }))
+      .catch((e: ErrorApi) => {
+        if (!activo) return;
+        // 404/400/500 = no existe: se muestra "Vehículo no encontrado"; otro error = problema de conexión
+        // (este backend responde 500 cuando el id no existe)
+        const error = e.estado === 404 || e.estado === 400 || e.estado === 500 ? null : e.message;
+        setResultado({ id, auto: null, error });
+      });
+    return () => {
+      activo = false;
+    };
+  }, [id, haySesion]);
+
+  const cargando = resultado.id !== id;
+  const { auto, error } = resultado;
+
+  if (!haySesion) return <RequiereSesion texto="Inicia sesión para ver el detalle de este vehículo." />;
+
+  if (cargando || error) {
+    return <EstadoCarga cargando={cargando} error={error} />;
+  }
 
   if (!auto) {
     return (
@@ -23,13 +59,7 @@ function Detalle() {
   }
 
   const agregar = () => {
-    const carrito = JSON.parse(localStorage.getItem("carritoCompras") || "[]");
-    const existe = carrito.find((item: Auto) => item.id === auto.id);
-
-    if (existe) existe.cantidad += 1;
-    else carrito.push({ ...auto, cantidad: 1 });
-
-    localStorage.setItem("carritoCompras", JSON.stringify(carrito));
+    agregarAlCarrito(auto);
     alert(`¡${auto.nombre} añadido al carrito!`);
   };
 

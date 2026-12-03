@@ -107,18 +107,22 @@ export const reglasLogin: Reglas<{ correo: string; password: string }> = {
   password: [requerido("La contraseña"), minLargo(6, "La contraseña")],
 };
 
+// --- REGISTRO (el backend pide nombre, correo, rut y contraseña) ---
+// esRut se declara más abajo, por eso se envuelve en una función
+export const reglasRegistro: Reglas<{
+  nombre: string;
+  rut: string;
+  correo: string;
+  password: string;
+}> = {
+  nombre: [requerido("El nombre"), minLargo(3, "El nombre")],
+  rut: [requerido("El RUT"), (v) => esRut(v)],
+  ...reglasLogin,
+};
+
 // --- ADMIN: agregar vehículo ---
-// Es función porque necesita los IDs ya existentes para evitar duplicados
-export const reglasAuto = (idsExistentes: string[]) => ({
-  idCar: [
-    requerido("El ID"),
-    patron(
-      /^[a-zA-Z0-9_-]+$/,
-      "El ID solo puede tener letras, números, - o _ (sin espacios).",
-    ),
-    minLargo(3, "El ID"),
-    noRepetido(idsExistentes, "ID"),
-  ],
+// El ID ya no se escribe a mano: lo genera la base de datos
+export const reglasAuto = {
   marca: [
     requerido("La marca"),
     minLargo(2, "La marca"),
@@ -131,7 +135,7 @@ export const reglasAuto = (idsExistentes: string[]) => ({
     esEntero("El precio"),
   ],
   desc: [maxLargo(200, "La descripción")],
-});
+};
 
 /* ============================================================
  * 5. RUT CHILENO (el tuyo, sin cambios)
@@ -151,7 +155,7 @@ export function validarRutChileno(rutCompleto: string): boolean {
   }
 
   const dvCalculado = 11 - (suma % 11);
-  let dvCorrecto = "";
+  let dvCorrecto: string;
   if (dvCalculado === 11) dvCorrecto = "0";
   else if (dvCalculado === 10) dvCorrecto = "K";
   else dvCorrecto = dvCalculado.toString();
