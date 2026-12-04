@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.Autos.backend.model.Auto;
 import com.Autos.backend.service.AutoService;
 
+import io.swagger.v3.oas.annotations.Operation;
+
 @RestController
 @RequestMapping("/api/Autos")
 @CrossOrigin(origins = "http://localhost:5173") // Permite peticiones desde React
@@ -25,25 +27,31 @@ public class AutoController {
 
         //Endpoint tipo GET
     @GetMapping
+    @Operation(summary = "Listar todos los autos", description = "Lista completa de todos los autos")
     public List<Auto> listaProductos(){
+    
         return autoService.obtenerTodos();
     }
         //Endpoint tipo GET con id
     @GetMapping("/{id}")
+    @Operation(summary = "Obtener auto por ID", description = "Devuelve un auto específico según su ID")
     public Auto obtenerPorId(@PathVariable Long id){
         return autoService.ObtenerPorId(id);
     }
     //Endpoint tipo POST
     @PostMapping
+    @Operation(summary = "Crear auto", description = "Crea un nuevo auto")
     public Auto creaProducto(@RequestBody Auto producto){
         return autoService.guardar(producto);
     }
     @PutMapping("/{id}")
+    @Operation(summary = "Actualizar auto", description = "Actualiza la información de un auto específico")
     public Auto actualizaProducto(@PathVariable Long id,@RequestBody Auto nuevosDatos){
         return autoService.actualizar(id, nuevosDatos);
     }
 
-    @DeleteMapping
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Eliminar auto", description = "Elimina un auto específico según su ID")
     public void eliminarProducto(@PathVariable Long id){
         autoService.eliminar(id);
     }

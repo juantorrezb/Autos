@@ -24,11 +24,13 @@ public class RolController {
     }
 
     @GetMapping
+    @Operation(summary = "Listar todos los roles", description = "Lista completa de todos los roles")
     public List<Rol> listar() {
         return rolService.obtenerTodos();
     }
 
     @PostMapping
+    @Operation(summary = "Crear rol", description = "Crea un nuevo rol")
     public ResponseEntity<?> crear(@RequestBody Rol rol) {
         try {
             return ResponseEntity.status(HttpStatus.CREATED).body(rolService.crear(rol.getNombre()));
@@ -38,6 +40,7 @@ public class RolController {
     }
 
     @DeleteMapping("/{id}")
+    @Operation(summary = "Eliminar rol", description = "Elimina un rol específico según su ID")
     public ResponseEntity<?> eliminar(@PathVariable Long id) {
         try {
             rolService.eliminar(id);

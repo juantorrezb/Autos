@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.Autos.backend.model.Admin;
 import com.Autos.backend.service.AdminService;
 
+import io.swagger.v3.oas.annotations.Operation;
+
 @RestController
 @RequestMapping("/api/Admins")
 @CrossOrigin(origins = "http://localhost:5173") // Permite peticiones desde React
@@ -28,18 +30,21 @@ public class AdminController {
 
     // Endpoint tipo GET (Listar todos)
     @GetMapping
+    @Operation(summary = "Listar todos los admin", description = "Lista completa de todos los usuarios que sean admin")
     public List<Admin> listaAdmins() {
         return adminService.obtenerTodos();
     }
 
     // Endpoint tipo GET con id
     @GetMapping("/{id}")
+    @Operation(summary = "Obtener admin por ID", description = "Devuelve un administrador específico según su ID")
     public Admin obtenerPorId(@PathVariable Long id) {
         return adminService.obtenerPorId(id);
     }
 
     // Endpoint tipo POST (Crear administrador)
     @PostMapping
+    @Operation(summary = "Crear admin", description = "Crea un nuevo administrador")
     public ResponseEntity<?> crearAdmin(@RequestBody Admin admin) {
         try {
             Admin nuevo = adminService.guardar(admin);
@@ -66,12 +71,14 @@ public class AdminController {
 
     // Endpoint tipo PUT con id
     @PutMapping("/{id}")
+    @Operation(summary = "Actualizar admin", description = "Actualiza la información de un administrador específico")
     public Admin actualizarAdmin(@PathVariable Long id, @RequestBody Admin nuevosDatos) {
         return adminService.actualizar(id, nuevosDatos);
     }
 
     // Endpoint tipo DELETE con id
     @DeleteMapping("/{id}")
+    @Operation(summary = "Eliminar admin", description = "Elimina un administrador específico según su ID")
     public void eliminarAdmin(@PathVariable Long id) {
         adminService.eliminar(id);
     }

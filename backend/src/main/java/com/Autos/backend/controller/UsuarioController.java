@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.Autos.backend.model.Usuario;
 import com.Autos.backend.service.UsuarioService;
 
+import io.swagger.v3.oas.annotations.Operation;
+
 @RestController
 @RequestMapping("/api/usuarios")
 @CrossOrigin(origins = "http://localhost:5173") // Permite peticiones desde React
@@ -25,25 +27,30 @@ public class UsuarioController {
 
         //Endpoint tipo GET
     @GetMapping
+    @Operation(summary = "Listar todos los usuarios", description = "Lista completa de todos los usuarios")
     public List<Usuario> listaProductos(){
         return usuarioService.obtenerTodos();
     }
         //Endpoint tipo GET con id
     @GetMapping("/{id}")
+    @Operation(summary = "Obtener usuario por ID", description = "Devuelve un usuario específico según su ID")
     public Usuario obtenerPorId(@PathVariable Long id){
         return usuarioService.obtenerPorId(id);
     }
     //Endpoint tipo POST
     @PostMapping
+    @Operation(summary = "Crear usuario", description = "Crea un nuevo usuario")
     public Usuario creaProducto(@RequestBody Usuario producto){
         return usuarioService.guardar(producto);
     }
     @PutMapping("/{id}")
+    @Operation(summary = "Actualizar usuario", description = "Actualiza la información de un usuario específico")
     public Usuario actualizaProducto(@PathVariable Long id,@RequestBody Usuario nuevosDatos){
         return usuarioService.actualizar(id, nuevosDatos);
     }
 
-    @DeleteMapping
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Eliminar usuario", description = "Elimina un usuario específico según su  ID")
     public void eliminarProducto(@PathVariable Long id){
         usuarioService.eliminar(id);
     }
