@@ -20,14 +20,14 @@ import com.Autos.backend.model.Boleta;
 import com.Autos.backend.service.BoletaService;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 
 
 @RestController
-
 @RequestMapping("/api/Boletas")
-
 @CrossOrigin(origins = "http://localhost:5173")
+@Tag(name = "Boletas", description = "Gestión de boletas")
 
 public class BoletaController {
 @Autowired
@@ -46,7 +46,6 @@ public Boleta obtenerPorId(@PathVariable Long id) {
 @Operation(summary = "Obtener boletas por RUT de cliente", description = "Devuelve todas las boletas asociadas a un cliente específico según su RUT")
 public List<Boleta> obtenerPorRut(@PathVariable String rut) {
     return boletaService.obtenerPorRut(rut);
-
 }
 @PostMapping
 @Operation(summary = "Crear boleta", description = "Crea una nueva boleta")

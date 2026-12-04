@@ -17,10 +17,12 @@ import com.Autos.backend.model.Usuario;
 import com.Autos.backend.service.UsuarioService;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController
 @RequestMapping("/api/usuarios")
 @CrossOrigin(origins = "http://localhost:5173") // Permite peticiones desde React
+@Tag(name = "Usuarios", description = "Gestión de usuarios")
 public class UsuarioController {
     @Autowired
     private UsuarioService usuarioService;

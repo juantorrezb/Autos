@@ -17,10 +17,12 @@ import com.Autos.backend.model.Auto;
 import com.Autos.backend.service.AutoService;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController
 @RequestMapping("/api/Autos")
 @CrossOrigin(origins = "http://localhost:5173") // Permite peticiones desde React
+@Tag(name = "Autos", description = "Gestión de autos")
 public class AutoController {
     @Autowired
     private AutoService autoService;

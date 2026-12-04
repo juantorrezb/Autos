@@ -19,10 +19,12 @@ import com.Autos.backend.model.Admin;
 import com.Autos.backend.service.AdminService;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 @RestController
 @RequestMapping("/api/Admins")
 @CrossOrigin(origins = "http://localhost:5173") // Permite peticiones desde React
+@Tag(name = "Administradores", description = "Gestión de administradores")
 public class AdminController {
 
     @Autowired
